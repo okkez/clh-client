@@ -36,9 +36,8 @@ where
 
 /// Fetch all history records from the server into a `Vec`.
 ///
-/// Convenience wrapper around [`for_each_page`]. Used in tests and as a utility
-/// for callers that need the full record list before processing.
-#[allow(dead_code)]
+/// Convenience wrapper around [`for_each_page`] for callers that need the full
+/// record list before processing.
 pub fn fetch_all(cfg: &Config, pwds: &[String]) -> Result<Vec<History>> {
     let mut all = Vec::new();
     for_each_page(cfg, pwds, |page| {

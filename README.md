@@ -107,6 +107,7 @@ commands like `cargo test` or `bundle exec cap ...` run in the main checkout are
 | `clh` | Fuzzy search history (same as `clh search`) |
 | `clh search` | Fuzzy search all history |
 | `clh search --pwd PATH` | Fuzzy search filtered to a specific directory |
+| `clh delete PATTERN [--pwd DIR] [--hostname H] [--dry-run] [-y]` | Delete every record whose command matches the regex `PATTERN` |
 | `clh add --hostname H --pwd P --command C` | Record a command (called by shell hook automatically) |
 | `clh setup [--shell zsh\|bash\|fish]` | Print shell integration script |
 | `clh config show` | Show current config path and contents |
@@ -118,13 +119,31 @@ commands like `cargo test` or `bundle exec cap ...` run in the main checkout are
 |-----|--------|
 | `Enter` | Accept — pastes selected command into prompt |
 | `Esc` / `Ctrl+C` | Cancel |
-| `Ctrl+D` | Delete the selected record from the server, then continue searching |
+| `Tab` / `Shift+Tab` | Mark / unmark the entry for bulk deletion |
+| `Ctrl+D` | Delete the marked entries (or the one under the cursor if none are marked) from the server, then continue searching |
 | `Ctrl+P` / `↑` | Move up |
 | `Ctrl+N` / `↓` | Move down |
 
 > **Note on `Ctrl+D` deletion:**
 > - In directory search (`Ctrl+S`): deletes **all** server records with that command name (scoped to the current directory's records; in a git worktree, records from the main working tree are kept).
 > - In global search (`Ctrl+T`): deletes **only the single displayed record** to avoid accidentally removing history used in other directories.
+> - With several entries marked, each one is deleted by the rule above.
+> - `Enter` always pastes only the entry under the cursor, even when others are marked.
+
+### Bulk deletion from the command line
+
+`clh delete` deletes every record whose command matches a regular expression. Matching
+records are listed (`id`, `hostname`, `pwd`, `command`, tab-separated) and you are asked
+to confirm before anything is deleted.
+
+```sh
+clh delete '^git push --force' --dry-run        # list only
+clh delete '^git push --force' --pwd ~/src/app  # only records in that directory, then confirm
+clh delete '^curl .*token=' -y                  # no confirmation (required when stdin is not a terminal)
+```
+
+- `--pwd` matches the directory exactly (subdirectories and git worktree counterparts are not included).
+- `--hostname` overrides `search.hostname` from the config; without it, `search.hostname` still applies.
 
 ## Server-side pagination
 
