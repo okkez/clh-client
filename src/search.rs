@@ -137,13 +137,16 @@ fn history_of(item: &Arc<dyn SkimItem>) -> Option<&History> {
 }
 
 /// Build skim options. Ctrl+D is always bound to accept.
+///
+/// Multi-select is on so that several entries can be marked with Tab and deleted
+/// together with Ctrl+D. Enter still pastes only the entry under the cursor.
 fn build_skim_options(height: &str) -> Result<SkimOptions> {
     SkimOptionsBuilder::default()
         .height(height.to_string())
         .reverse(true)
         // empty string enables preview window backed by SkimItem::preview()
         .preview(String::new())
-        .multi(false)
+        .multi(true)
         .bind(vec!["ctrl-d:accept".to_string()])
         .build()
         .map_err(|e| anyhow!("{e}"))
@@ -180,7 +183,7 @@ fn pwds_to_search(pwd: &str) -> Vec<String> {
 /// Make `pwd` absolute and drop trailing slashes and `.` components, without
 /// resolving symlinks or `..` (which would diverge from the logical `$PWD`).
 /// Falls back to `pwd` as given if the result isn't valid UTF-8.
-fn normalize_pwd(pwd: &str) -> String {
+pub fn normalize_pwd(pwd: &str) -> String {
     let path = Path::new(pwd);
     let absolute = if path.is_absolute() {
         path.to_path_buf()
@@ -318,38 +321,43 @@ fn is_ctrl_d(key: KeyEvent) -> bool {
     key == KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL)
 }
 
+/// Run skim until the user accepts with Enter or aborts.
+///
+/// After each Ctrl+D, a fresh streaming session is opened so the user sees
+/// up-to-date results. On abort or Enter we return immediately without waiting for
+/// the stream thread, which is detached and finishes on its own.
 fn run_search_inner(cfg: &Config, pwd: Option<&str>) -> Result<()> {
-    let pwds = pwd.map(pwds_to_search).unwrap_or_default();
-    let (tx, rx): (SkimItemSender, SkimItemReceiver) = unbounded();
-    let stream = spawn_stream_thread(cfg.clone(), pwds.clone(), tx);
+    let pwds = pwd.map_or_else(Vec::new, pwds_to_search);
+    loop {
+        let (tx, rx): (SkimItemSender, SkimItemReceiver) = unbounded();
+        let stream = spawn_stream_thread(cfg.clone(), pwds.clone(), tx);
 
-    let output = Skim::run_with(build_skim_options(&cfg.search.height)?, Some(rx))
-        .map_err(|e| anyhow!("{e}"))?;
-    stream.report_error();
+        let output = Skim::run_with(build_skim_options(&cfg.search.height)?, Some(rx))
+            .map_err(|e| anyhow!("{e}"))?;
+        stream.report_error();
 
-    // Fast path: abort or Enter — return immediately without waiting for the stream thread.
-    // The thread is detached and will finish on its own.
-    if output.is_abort {
-        return Ok(());
-    }
-
-    if !is_ctrl_d(output.final_key) {
-        // Enter: print selected command immediately
-        if output.selected_items.is_empty() {
-            anyhow::bail!("No history records found.");
+        if output.is_abort {
+            return Ok(());
         }
-        for item in &output.selected_items {
+
+        if !is_ctrl_d(output.final_key) {
+            // Enter pastes a single command: the one under the cursor, even when
+            // other entries are marked for deletion.
+            let item = output
+                .current
+                .as_ref()
+                .or_else(|| output.selected_items.first())
+                .ok_or_else(|| anyhow!("No history records found."))?;
             print!("{}", item.item.output());
+            return Ok(());
         }
-        return Ok(());
-    }
 
-    if let Some(item) = output.selected_items.first() {
-        delete_selected(cfg, &item.item, &pwds, &stream.collected)?;
+        // Ctrl+D: delete every marked entry (or the one under the cursor if none
+        // are marked — skim returns it as the only selected item).
+        for item in &output.selected_items {
+            delete_selected(cfg, &item.item, &pwds, &stream.collected)?;
+        }
     }
-
-    // Post-delete loop: start a fresh streaming session so the user sees up-to-date results.
-    post_delete_loop(cfg, &pwds)
 }
 
 /// Handle Ctrl+D on `item`.
@@ -375,37 +383,6 @@ fn delete_selected(
         client::delete_history(cfg, id)?;
     }
     Ok(())
-}
-
-/// Run the post-delete skim loop. Opens a fresh streaming session each time.
-fn post_delete_loop(cfg: &Config, pwds: &[String]) -> Result<()> {
-    loop {
-        let (tx, rx): (SkimItemSender, SkimItemReceiver) = unbounded();
-        let stream = spawn_stream_thread(cfg.clone(), pwds.to_vec(), tx);
-
-        let output = Skim::run_with(build_skim_options(&cfg.search.height)?, Some(rx))
-            .map_err(|e| anyhow!("{e}"))?;
-        stream.report_error();
-
-        if output.is_abort {
-            return Ok(());
-        }
-
-        if !is_ctrl_d(output.final_key) {
-            if output.selected_items.is_empty() {
-                anyhow::bail!("No history records found.");
-            }
-            for item in &output.selected_items {
-                print!("{}", item.item.output());
-            }
-            return Ok(());
-        }
-
-        if let Some(item) = output.selected_items.first() {
-            delete_selected(cfg, &item.item, pwds, &stream.collected)?;
-        }
-        // loop: open another fresh session
-    }
 }
 
 #[cfg(test)]

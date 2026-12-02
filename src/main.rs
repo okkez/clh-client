@@ -2,6 +2,7 @@
 mod add;
 mod client;
 mod config;
+mod delete;
 mod models;
 mod search;
 mod setup;
@@ -36,6 +37,25 @@ enum Commands {
         pwd: String,
         #[arg(long)]
         command: String,
+    },
+    /// Delete every record whose command matches a regular expression
+    ///
+    /// Matching records are listed first, then you are asked to confirm.
+    Delete {
+        /// Regular expression matched against the command
+        pattern: String,
+        /// Only records recorded in exactly this directory
+        #[arg(long)]
+        pwd: Option<String>,
+        /// Only records from this host (overrides search.hostname in the config)
+        #[arg(long)]
+        hostname: Option<String>,
+        /// List matching records without deleting them
+        #[arg(long, conflicts_with = "yes")]
+        dry_run: bool,
+        /// Delete without asking for confirmation
+        #[arg(long, short = 'y')]
+        yes: bool,
     },
     /// Print shell integration script to stdout
     ///
@@ -90,6 +110,25 @@ fn main() -> Result<()> {
             command,
         }) => {
             add::run_add(&hostname, &pwd, &command)?;
+        }
+        Some(Commands::Delete {
+            pattern,
+            pwd,
+            hostname,
+            dry_run,
+            yes,
+        }) => {
+            let cfg = config::Config::load()?;
+            delete::run_delete(
+                &cfg,
+                &delete::DeleteOptions {
+                    pattern: &pattern,
+                    pwd: pwd.as_deref(),
+                    hostname: hostname.as_deref(),
+                    dry_run,
+                    yes,
+                },
+            )?;
         }
         Some(Commands::Setup { shell }) => {
             setup::print_setup(shell.as_deref())?;
