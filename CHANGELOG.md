@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.7](https://github.com/okkez/clh-client/compare/v0.1.6...v0.1.7) - 2026-12-02
+
+### Added
+
+- allow deleting multiple history records at once
+
+### Other
+
+- *(deps)* update taiki-e/install-action action to v2.90.12
+- Merge pull request #98 from okkez/renovate/regex-1.x-lockfile
+- Merge pull request #100 from okkez/renovate/anyhow-1.x-lockfile
+- Merge pull request #97 from okkez/renovate/clap-4.x-lockfile
+- *(deps)* update github actions
+
 ## [0.1.6](https://github.com/okkez/clh-client/compare/v0.1.5...v0.1.6) - 2026-11-06
 
 ### Added
